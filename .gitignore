@@ -1,0 +1,15 @@
+# Ambiente virtual e caches Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+.mplconfig/
+
+# Dataset CGMacros (~668 MB - baixar via PhysioNet)
+data/
+
+# Arquivos temporários do SO / IDE
+.DS_Store
+Thumbs.db
+.vscode/
