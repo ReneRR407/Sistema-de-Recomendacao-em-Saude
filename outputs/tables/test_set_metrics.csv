@@ -1,4 +1,0 @@
-Modelo,Test_RMSE_mgdL,Test_MAE_mgdL,Test_R2_Global,Test_R2_IntraSujeito_Delta
-Baseline Persistência (Média D1..D6),6.83,5.52,0.893,-0.003
-RandomForestRegressor (Juiz Independente),5.88,4.44,0.921,0.255
-Wide & Deep RNA Ensemble (Principal),5.71,4.41,0.925,0.299

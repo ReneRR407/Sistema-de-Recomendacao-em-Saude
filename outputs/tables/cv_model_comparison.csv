@@ -1,9 +1,0 @@
-Modelo,Train_RMSE_mgdL,CV_RMSE_Mean_mgdL,CV_RMSE_Std_mgdL,OOF_MAE_mgdL,OOF_R2_Global,OOF_R2_Delta
-Baseline Persistência (Média D1..D6),10.7,10.26,2.92,7.21,0.893,-0.04
-LinearRegression (OLS),7.22,23.99,14.48,16.94,0.277,-6.002
-Ridge Regression (L2),7.78,10.16,2.41,7.34,0.898,0.015
-DecisionTreeRegressor (Sem Poda),0.0,15.1,2.13,10.13,0.783,-1.102
-RandomForestRegressor (Juiz),6.83,9.93,2.22,7.1,0.903,0.058
-GradientBoostingRegressor,6.76,10.17,2.08,7.32,0.899,0.021
-Ablação Sem Filtro Data-Centric (Ridge),,10.9,1.9,7.66,0.886,-0.104
-Wide & Deep RNA Ensemble (Selecionado),,9.33,2.59,6.86,0.912,0.143

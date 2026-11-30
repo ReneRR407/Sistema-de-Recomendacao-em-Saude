@@ -1,0 +1,37 @@
+Participante,Grupo Clinico,Nivel,GL D1..D6 (mg/dL),GL D9 Mantendo Habito,GL D9 Recomendada,Variacao D9 (mg/dL),Carbo Dia (g),Carbo Noite (g),Proteina (g),Gordura (g),Exercicio (min)
+14,Diabetes Tipo 2,Suave,124.9,119.7,116.8,-2.93,115,71,139,59,90
+14,Diabetes Tipo 2,Equilibrado,124.9,119.7,115.7,-3.99,115,72,140,46,91
+14,Diabetes Tipo 2,Intenso,124.9,119.7,114.2,-5.52,115,45,140,30,117
+36,Diabetes Tipo 2,Suave,130.3,120.2,117.7,-2.48,220,23,140,53,70
+36,Diabetes Tipo 2,Equilibrado,130.3,120.2,116.5,-3.7,140,23,140,41,70
+36,Diabetes Tipo 2,Intenso,130.3,120.2,115.3,-4.97,96,23,140,30,98
+42,Diabetes Tipo 2,Suave,146.5,152.1,150.9,-1.27,99,17,105,49,120
+42,Diabetes Tipo 2,Equilibrado,146.5,152.1,149.6,-2.5,99,17,124,49,120
+42,Diabetes Tipo 2,Intenso,146.5,152.1,147.5,-4.65,99,17,140,31,120
+47,Diabetes Tipo 2,Suave,173.5,162.3,159.5,-2.84,127,19,140,55,76
+47,Diabetes Tipo 2,Equilibrado,173.5,162.3,158.3,-4.05,99,19,140,42,76
+47,Diabetes Tipo 2,Intenso,173.5,162.3,157.2,-5.09,100,18,140,30,89
+10,Pre-Diabetes,Suave,109.2,110.6,109.1,-1.51,136,42,124,48,35
+10,Pre-Diabetes,Equilibrado,109.2,110.6,106.9,-3.7,136,42,140,37,35
+10,Pre-Diabetes,Intenso,109.2,110.6,106.0,-4.53,79,42,140,30,35
+16,Pre-Diabetes,Suave,101.7,103.2,102.9,-0.34,95,15,70,56,89
+16,Pre-Diabetes,Equilibrado,101.7,103.2,102.7,-0.56,95,15,84,58,89
+16,Pre-Diabetes,Intenso,101.7,103.2,102.1,-1.19,76,15,102,59,89
+22,Pre-Diabetes,Suave,105.5,98.6,95.8,-2.83,127,71,131,64,50
+22,Pre-Diabetes,Equilibrado,105.5,98.6,93.9,-4.72,99,71,140,49,50
+22,Pre-Diabetes,Intenso,105.5,98.6,92.3,-6.29,90,40,140,32,50
+45,Pre-Diabetes,Suave,144.7,146.7,144.1,-2.59,131,29,112,49,72
+45,Pre-Diabetes,Equilibrado,144.7,146.7,141.0,-5.74,112,29,132,38,72
+45,Pre-Diabetes,Intenso,144.7,146.7,139.0,-7.74,89,29,140,30,95
+17,Saudavel,Suave,98.1,99.6,99.0,-0.59,92,95,140,80,39
+17,Saudavel,Equilibrado,98.1,99.6,98.6,-0.97,72,101,140,79,39
+17,Saudavel,Intenso,98.1,99.6,98.1,-1.48,55,130,140,63,39
+27,Saudavel,Suave,99.9,102.0,101.3,-0.66,97,74,125,68,76
+27,Saudavel,Equilibrado,99.9,102.0,100.7,-1.31,72,76,140,68,76
+27,Saudavel,Intenso,99.9,102.0,100.2,-1.82,55,100,140,68,72
+32,Saudavel,Suave,91.3,83.6,85.0,1.43,126,16,65,53,69
+32,Saudavel,Equilibrado,91.3,83.6,85.0,1.43,126,16,67,55,69
+32,Saudavel,Intenso,91.3,83.6,85.0,1.43,132,16,63,51,69
+48,Saudavel,Suave,87.2,89.0,88.3,-0.68,95,68,138,79,70
+48,Saudavel,Equilibrado,87.2,89.0,87.9,-1.08,72,68,140,79,69
+48,Saudavel,Intenso,87.2,89.0,87.5,-1.51,55,86,140,72,68
