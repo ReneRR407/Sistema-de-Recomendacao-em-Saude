@@ -1,0 +1,7 @@
+Modelo,CV_RMSE_mgdL,OOF_MAE_mgdL,OOF_R2_Global,OOF_R2_Delta
+Ridge (Sem Filtro de Dieta),9.5,6.77,0.912,0.143
+Ridge Regression (L2),9.55,6.82,0.91,0.133
+Random Forest,9.71,6.81,0.908,0.107
+Rede Neural Wide & Deep (Keras),9.76,7.0,0.907,0.099
+Baseline (Média D1..D6),10.26,7.21,0.893,-0.04
+Árvore de Decisão (Sem Poda),13.03,9.45,0.835,-0.597

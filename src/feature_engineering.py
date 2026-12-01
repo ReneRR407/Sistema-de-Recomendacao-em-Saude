@@ -3,6 +3,7 @@ Engenharia de atributos e organização das janelas temporais (D1..D6 -> D7..D9)
 Mantém apenas variáveis diretas e fáceis de interpretar:
   - 6 hábitos diários que a IA pode recomendar (ACTION_COLS)
   - Contexto clínico básico + histórico recente de glicose (CONTEXT_COLS)
+  - Proporções e variações em relação ao hábito basal (ACTION_DERIVED_COLS)
   - Separação estrita por participante (33 treino / 12 teste) para evitar vazamento de dados.
 """
 
@@ -29,15 +30,21 @@ CONTEXT_COLS = [
     "Metabolic Fitness",
     "base_gl_mean",       # Glicose média do participante nos dias D1..D6
     "base_gl_std",        # Variabilidade média nos dias D1..D6
+    "base_gl_slope",      # Tendência de subida/descida da glicose em D1..D6
     "prev1_gl_delta",     # Como estava a glicose ontem vs. média D1..D6
     "prev2_gl_delta",     # Como estava a glicose anteontem vs. média D1..D6
     "prev1_carbs_noite",  # Carboidratos no jantar da véspera
+    "prev1_min_ativos",   # Atividade física da véspera
 ]
 
 ACTION_DERIVED_COLS = [
     "carbs_totais_g",
     "calorias_dia",
-    "delta_carbs_habito",
+    "pct_cal_carbs",      # % das calorias vindas de carboidratos
+    "pct_cal_prot",       # % das calorias vindas de proteínas
+    "delta_carbs_habito", # Diferença de carboidratos vs. hábito D1..D6
+    "delta_prot_habito",  # Diferença de proteína vs. hábito D1..D6
+    "delta_ativ_habito",  # Diferença de minutos ativos vs. hábito D1..D6
 ]
 
 FEATURE_COLS = CONTEXT_COLS + ACTION_COLS + ACTION_DERIVED_COLS
@@ -114,8 +121,11 @@ def extract_daily_dataset(series_por_sujeito, bio_df, min_cgm_minutes=600):
 
 
 def summarize_d1_d6(sub_days):
-    """Calcula a média basal de glicose e os hábitos médios do participante em D1..D6."""
+    """Calcula a média basal de glicose, tendência e hábitos médios do participante em D1..D6."""
     d16 = sub_days[sub_days["day_idx"] <= 6].sort_values("day_idx")
+    gl_vals = d16["gl_mean"].to_numpy(dtype=float)
+    slope = float(np.polyfit(np.arange(len(gl_vals)), gl_vals, 1)[0]) if len(gl_vals) >= 2 else 0.0
+
     validos = d16[d16["diet_valid"] == 1]
     ref_dieta = validos if len(validos) >= 2 else d16
 
@@ -125,6 +135,7 @@ def summarize_d1_d6(sub_days):
     return {
         "base_gl_mean": float(d16["gl_mean"].mean()),
         "base_gl_std": float(d16["gl_std"].mean()),
+        "base_gl_slope": slope,
         "hab_carbs_dia_g": hab_carbs_dia,
         "hab_carbs_noite_g": hab_carbs_noite,
         "hab_carbs_totais_g": hab_carbs_dia + hab_carbs_noite,
@@ -160,7 +171,9 @@ def build_daily_transitions(daily_df, apenas_dieta_valida=True):
                 continue
 
             carbs_tot = float(atual["carbs_dia_g"] + atual["carbs_noite_g"])
-            cal_dia = 4.0 * carbs_tot + 4.0 * float(atual["proteina_g"]) + 9.0 * float(atual["gordura_g"])
+            prot = float(atual["proteina_g"])
+            gord = float(atual["gordura_g"])
+            cal_dia = max(4.0 * carbs_tot + 4.0 * prot + 9.0 * gord, 100.0)
 
             registros.append(
                 {
@@ -177,20 +190,26 @@ def build_daily_transitions(daily_df, apenas_dieta_valida=True):
                     "Metabolic Fitness": float(perfil["Metabolic Fitness"]) if pd.notna(perfil["Metabolic Fitness"]) else np.nan,
                     "base_gl_mean": base["base_gl_mean"],
                     "base_gl_std": base["base_gl_std"],
+                    "base_gl_slope": base["base_gl_slope"],
                     "prev1_gl_delta": float(ontem["gl_mean"] - base["base_gl_mean"]),
                     "prev2_gl_delta": float(anteontem["gl_mean"] - base["base_gl_mean"]),
                     "prev1_carbs_noite": float(ontem["carbs_noite_g"]),
+                    "prev1_min_ativos": float(ontem["min_ativos"]),
                     # Ações do dia t
                     "carbs_dia_g": float(atual["carbs_dia_g"]),
                     "carbs_noite_g": float(atual["carbs_noite_g"]),
-                    "proteina_g": float(atual["proteina_g"]),
-                    "gordura_g": float(atual["gordura_g"]),
+                    "proteina_g": prot,
+                    "gordura_g": gord,
                     "fibra_g": float(atual["fibra_g"]),
                     "min_ativos": float(atual["min_ativos"]),
-                    # Derivadas simples
+                    # Derivadas simples e interpretáveis
                     "carbs_totais_g": carbs_tot,
                     "calorias_dia": cal_dia,
+                    "pct_cal_carbs": (4.0 * carbs_tot) / cal_dia,
+                    "pct_cal_prot": (4.0 * prot) / cal_dia,
                     "delta_carbs_habito": carbs_tot - base["hab_carbs_totais_g"],
+                    "delta_prot_habito": prot - base["hab_proteina_g"],
+                    "delta_ativ_habito": float(atual["min_ativos"]) - base["hab_min_ativos"],
                     # Alvos
                     "target_gl_mean": float(atual["gl_mean"]),
                     "target_gl_delta": float(atual["gl_mean"] - base["base_gl_mean"]),

@@ -134,7 +134,7 @@ def avaliar_populacao(pop, patient_window, simulador, hab, usar_restricoes=True)
     # 5. Penalidade de aderência: evita planos muito distantes da rotina real do paciente
     escalas = np.array([45.0, 35.0, 30.0, 25.0, 12.0, 30.0]).reshape(1, 1, 6)
     mudanca = np.abs(pop - hab.reshape(1, 1, 6)) / escalas
-    pen_esforco = 3.5 * mudanca.mean(axis=(1, 2))
+    pen_esforco = 1.2 * mudanca.mean(axis=(1, 2))
 
     custo_total = custo_glicose + pen_hipo + pen_calorias + pen_noite + pen_esforco
     return -custo_total, traj

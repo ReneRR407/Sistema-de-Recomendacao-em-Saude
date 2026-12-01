@@ -109,7 +109,7 @@ def plot_avaliacao_modelos(cv_df, history_nn, test_df, pred_delta_nn, save_path=
     # (A) Comparação de RMSE na validação cruzada por participante
     ax = axes[0]
     df_ord = cv_df.sort_values("CV_RMSE_mgdL", ascending=False)
-    cores = ["#1d3557" if "MLP" in m else "#a8dadc" for m in df_ord["Modelo"]]
+    cores = ["#1d3557" if "Rede Neural" in m else "#a8dadc" for m in df_ord["Modelo"]]
     barras = ax.barh(df_ord["Modelo"], df_ord["CV_RMSE_mgdL"], color=cores, edgecolor="black", linewidth=0.6)
     for b, val in zip(barras, df_ord["CV_RMSE_mgdL"]):
         ax.text(val + 0.15, b.get_y() + b.get_height() / 2, f"{val:.2f}", va="center", fontsize=8.5)
@@ -117,14 +117,14 @@ def plot_avaliacao_modelos(cv_df, history_nn, test_df, pred_delta_nn, save_path=
     ax.set_xlabel("RMSE na Validação Cruzada (mg/dL)")
     ax.set_title("Comparação de Modelos (Menor = Melhor)")
 
-    # (B) Curva de aprendizado da Rede Neural MLP
+    # (B) Curva de aprendizado da Rede Neural
     ax = axes[1]
     epocas = range(1, len(history_nn["loss"]) + 1)
     ax.plot(epocas, history_nn["loss"], label="Treino", color="#1d3557", linewidth=2)
     ax.plot(epocas, history_nn["val_loss"], label="Validação", color="#e76f51", linewidth=2)
     ax.set_xlabel("Épocas")
     ax.set_ylabel("Erro Quadrático Médio (MSE)")
-    ax.set_title("Curva de Aprendizado (MLP Keras)")
+    ax.set_title("Curva de Aprendizado (Rede Neural Keras)")
     ax.legend(fontsize=8.5)
 
     # (C) Glicose real vs. prevista nos 12 pacientes inéditos

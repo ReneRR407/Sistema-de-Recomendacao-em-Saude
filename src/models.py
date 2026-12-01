@@ -1,7 +1,7 @@
 """
 Modelos preditivos (simulador diário de glicose) e simulação em cadeia (D7 -> D8 -> D9).
-Compara modelos clássicos do scikit-learn com uma Rede Neural MLP em Keras usando
-validação cruzada por participante (sem vazamento entre treino e validação).
+Compara modelos clássicos do scikit-learn com uma Rede Neural Wide & Deep enxuta em Keras
+usando validação cruzada por participante (sem vazamento entre treino e validação).
 """
 
 import os
@@ -35,21 +35,24 @@ def criar_preprocessador(train_df):
     return prep
 
 
-def criar_mlp_keras(n_features, l2_reg=0.01, dropout=0.2, lr=0.002, seed=42):
-    """Cria uma Rede Neural MLP enxuta em Keras para prever a variação diária da glicose."""
+def criar_rede_keras(n_features, l2_reg=0.03, dropout=0.25, lr=0.002, seed=42):
+    """
+    Cria uma Rede Neural Wide & Deep enxuta em Keras:
+      - Caminho profundo: Dense(24) + Dropout + Dense(12)
+      - Atalho direto (Wide): conecta as entradas direto na saída para preservar relações lineares
+        mesmo com poucos dados (45 participantes).
+    """
     keras.utils.set_random_seed(seed)
     reg = keras.regularizers.l2(l2_reg)
 
-    model = keras.Sequential(
-        [
-            keras.layers.Input(shape=(n_features,)),
-            keras.layers.Dense(32, activation="relu", kernel_regularizer=reg),
-            keras.layers.Dropout(dropout),
-            keras.layers.Dense(16, activation="relu", kernel_regularizer=reg),
-            keras.layers.Dense(1, activation="linear"),
-        ],
-        name="MLP_Glicose",
-    )
+    entrada = keras.layers.Input(shape=(n_features,), name="entrada")
+    h = keras.layers.Dense(24, activation="relu", kernel_regularizer=reg)(entrada)
+    h = keras.layers.Dropout(dropout)(h)
+    h = keras.layers.Dense(12, activation="relu", kernel_regularizer=reg)(h)
+    junto = keras.layers.Concatenate()([h, entrada])
+    saida = keras.layers.Dense(1, activation="linear", kernel_regularizer=reg)(junto)
+
+    model = keras.Model(inputs=entrada, outputs=saida, name="Rede_WideDeep_Glicose")
     model.compile(optimizer=keras.optimizers.Adam(learning_rate=lr), loss="mse")
     return model
 
@@ -72,7 +75,7 @@ class SimuladorGlicose:
 
 def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
     """
-    Compara Baseline, Ridge, Árvore de Decisão, Random Forest e Rede Neural MLP
+    Compara Baseline, Ridge, Árvore de Decisão, Random Forest e Rede Neural (Keras)
     via StratifiedGroupKFold (agrupado por paciente).
     """
     sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
@@ -86,7 +89,7 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
     modelos_classicos = {
         "Baseline (Média D1..D6)": None,
         "Ridge Regression (L2)": Pipeline(
-            [("imp", SimpleImputer(strategy="median")), ("sc", StandardScaler()), ("m", Ridge(alpha=20.0))]
+            [("imp", SimpleImputer(strategy="median")), ("sc", StandardScaler()), ("m", Ridge(alpha=30.0))]
         ),
         "Árvore de Decisão (Sem Poda)": Pipeline(
             [("imp", SimpleImputer(strategy="median")), ("sc", StandardScaler()), ("m", DecisionTreeRegressor(random_state=seed))]
@@ -95,7 +98,7 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
             [
                 ("imp", SimpleImputer(strategy="median")),
                 ("sc", StandardScaler()),
-                ("m", RandomForestRegressor(n_estimators=200, max_depth=5, min_samples_leaf=5, random_state=seed)),
+                ("m", RandomForestRegressor(n_estimators=250, max_depth=5, min_samples_leaf=5, random_state=seed)),
             ]
         ),
     }
@@ -125,7 +128,7 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
             }
         )
 
-    # Teste extra: o que acontece com o Ridge se NÃO filtrarmos dias sem dieta registrada?
+    # Teste extra: efeito de NÃO filtrar dias sem registro alimentar
     if train_df_sem_filtro is not None:
         oof_sujo = np.zeros_like(y_delta)
         rmses_sujo = []
@@ -133,7 +136,7 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
             sujeitos_tr = set(grupos[tr_idx])
             df_tr_sujo = train_df_sem_filtro[train_df_sem_filtro["subject"].isin(sujeitos_tr)]
             pipe_s = Pipeline(
-                [("imp", SimpleImputer(strategy="median")), ("sc", StandardScaler()), ("m", Ridge(alpha=20.0))]
+                [("imp", SimpleImputer(strategy="median")), ("sc", StandardScaler()), ("m", Ridge(alpha=30.0))]
             )
             pipe_s.fit(
                 df_tr_sujo[FEATURE_COLS].to_numpy(dtype=float),
@@ -153,7 +156,7 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
             }
         )
 
-    # Validação cruzada da Rede Neural MLP (Keras)
+    # Validação cruzada da Rede Neural Wide & Deep (Keras)
     oof_nn = np.zeros_like(y_delta)
     rmses_nn = []
     for fold_i, (tr_idx, va_idx) in enumerate(splits):
@@ -161,13 +164,15 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
         X_tr = prep.transform(X_raw[tr_idx])
         X_va = prep.transform(X_raw[va_idx])
 
-        nn = criar_mlp_keras(X_tr.shape[1], seed=seed + fold_i)
-        es = keras.callbacks.EarlyStopping(monitor="val_loss", patience=15, restore_best_weights=True, verbose=0)
+        nn = criar_rede_keras(X_tr.shape[1], seed=seed + fold_i)
+        es = keras.callbacks.EarlyStopping(
+            monitor="val_loss", patience=20, start_from_epoch=20, restore_best_weights=True, verbose=0
+        )
         nn.fit(
             X_tr,
             y_delta[tr_idx],
             validation_data=(X_va, y_delta[va_idx]),
-            epochs=120,
+            epochs=140,
             batch_size=24,
             callbacks=[es],
             verbose=0,
@@ -179,7 +184,7 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
 
     resultados.append(
         {
-            "Modelo": "Rede Neural MLP (Keras)",
+            "Modelo": "Rede Neural Wide & Deep (Keras)",
             "CV_RMSE_mgdL": round(float(np.mean(rmses_nn)), 2),
             "OOF_MAE_mgdL": round(float(mean_absolute_error(y_abs, base_gl + oof_nn)), 2),
             "OOF_R2_Global": round(float(r2_score(y_abs, base_gl + oof_nn)), 3),
@@ -193,7 +198,7 @@ def avaliar_modelos_cv(train_df, train_df_sem_filtro=None, n_splits=5, seed=42):
 def treinar_modelos_finais(train_df, save_dir, seed=42):
     """
     Treina os dois modelos finais no conjunto de treino:
-      1. Rede Neural MLP em Keras (simulador principal)
+      1. Rede Neural Wide & Deep em Keras (simulador principal)
       2. Random Forest (usado para conferência cruzada das recomendações)
     """
     os.makedirs(save_dir, exist_ok=True)
@@ -201,27 +206,34 @@ def treinar_modelos_finais(train_df, save_dir, seed=42):
     X_all = prep.transform(train_df[FEATURE_COLS].to_numpy(dtype=float))
     y_all = train_df["target_gl_delta"].to_numpy(dtype=float)
 
-    # Separa 1 fold interno de validação (por paciente) para o EarlyStopping da Rede Neural
+    # Usa uma divisão 80/20 estratificada por paciente para acompanhar a curva de aprendizado
     sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
     tr_idx, va_idx = next(sgkf.split(X_all, train_df["clinical_group"], train_df["subject"]))
 
-    nn = criar_mlp_keras(X_all.shape[1], seed=seed)
-    es = keras.callbacks.EarlyStopping(monitor="val_loss", patience=20, restore_best_weights=True, verbose=0)
-    hist = nn.fit(
+    nn_val = criar_rede_keras(X_all.shape[1], seed=seed)
+    es = keras.callbacks.EarlyStopping(
+        monitor="val_loss", patience=20, start_from_epoch=20, restore_best_weights=True, verbose=0
+    )
+    hist = nn_val.fit(
         X_all[tr_idx],
         y_all[tr_idx],
         validation_data=(X_all[va_idx], y_all[va_idx]),
-        epochs=150,
+        epochs=140,
         batch_size=24,
         callbacks=[es],
         verbose=0,
     )
-    nn.save(os.path.join(save_dir, "mlp_glicose.keras"))
+    melhor_epoca = max(int(np.argmin(hist.history["val_loss"])) + 1, 35)
+
+    # Re-treina o modelo final em 100% dos dados de treino pelo número ótimo de épocas encontrado
+    nn_final = criar_rede_keras(X_all.shape[1], seed=seed)
+    nn_final.fit(X_all, y_all, epochs=melhor_epoca, batch_size=24, verbose=0)
+    nn_final.save(os.path.join(save_dir, "rede_glicose.keras"))
 
     rf = RandomForestRegressor(n_estimators=250, max_depth=5, min_samples_leaf=5, random_state=seed)
     rf.fit(X_all, y_all)
 
-    sim_nn = SimuladorGlicose(prep, nn, is_keras=True, history=hist.history)
+    sim_nn = SimuladorGlicose(prep, nn_final, is_keras=True, history=hist.history)
     sim_rf = SimuladorGlicose(prep, rf, is_keras=False)
     return sim_nn, sim_rf
 
@@ -239,6 +251,8 @@ def simulate_3day_rollout(patient_window, plans_batch, simulador):
 
     base_gl = float(base["base_gl_mean"])
     hab_carbs_tot = float(base["hab_carbs_totais_g"])
+    hab_prot = float(base["hab_proteina_g"])
+    hab_ativ = float(base["hab_min_ativos"])
 
     # Estado inicial vindo exclusivamente dos dias observados D1..D6
     ctx = np.tile(
@@ -252,9 +266,11 @@ def simulate_3day_rollout(patient_window, plans_batch, simulador):
                 float(perfil["Metabolic Fitness"]) if pd.notna(perfil["Metabolic Fitness"]) else np.nan,
                 base_gl,
                 float(base["base_gl_std"]),
-                float(d6["gl_mean"] - base_gl),   # prev1_gl_delta
-                float(d5["gl_mean"] - base_gl),   # prev2_gl_delta
-                float(d6["carbs_noite_g"]),       # prev1_carbs_noite
+                float(base["base_gl_slope"]),
+                float(d6["gl_mean"] - base_gl),   # idx 9: prev1_gl_delta
+                float(d5["gl_mean"] - base_gl),   # idx 10: prev2_gl_delta
+                float(d6["carbs_noite_g"]),       # idx 11: prev1_carbs_noite
+                float(d6["min_ativos"]),          # idx 12: prev1_min_ativos
             ],
             dtype=float,
         ),
@@ -266,10 +282,18 @@ def simulate_3day_rollout(patient_window, plans_batch, simulador):
     for dia in range(3):
         acoes = plans_batch[:, dia, :]  # (B, 6)
         carbs_tot = acoes[:, 0] + acoes[:, 1]
-        calorias = 4.0 * carbs_tot + 4.0 * acoes[:, 2] + 9.0 * acoes[:, 3]
-        delta_carbs = carbs_tot - hab_carbs_tot
+        prot = acoes[:, 2]
+        gord = acoes[:, 3]
+        ativ = acoes[:, 5]
 
-        derivadas = np.column_stack([carbs_tot, calorias, delta_carbs])
+        calorias = np.maximum(4.0 * carbs_tot + 4.0 * prot + 9.0 * gord, 100.0)
+        pct_carbs = (4.0 * carbs_tot) / calorias
+        pct_prot = (4.0 * prot) / calorias
+        delta_carbs = carbs_tot - hab_carbs_tot
+        delta_prot = prot - hab_prot
+        delta_ativ = ativ - hab_ativ
+
+        derivadas = np.column_stack([carbs_tot, calorias, pct_carbs, pct_prot, delta_carbs, delta_prot, delta_ativ])
         X_dia = np.hstack([ctx, acoes, derivadas])
 
         delta_prev = simulador.predict_delta(X_dia)
@@ -277,8 +301,9 @@ def simulate_3day_rollout(patient_window, plans_batch, simulador):
         trajetoria[:, dia] = gl_dia
 
         # Atualiza estado dinâmico para o próximo dia (D7 -> D8 -> D9)
-        ctx[:, 9] = ctx[:, 8]           # prev2_gl_delta <- prev1_gl_delta
-        ctx[:, 8] = gl_dia - base_gl    # prev1_gl_delta <- variação prevista hoje
-        ctx[:, 10] = acoes[:, 1]        # prev1_carbs_noite <- carboidratos do jantar de hoje
+        ctx[:, 10] = ctx[:, 9]          # prev2_gl_delta <- prev1_gl_delta
+        ctx[:, 9] = gl_dia - base_gl    # prev1_gl_delta <- variação prevista hoje
+        ctx[:, 11] = acoes[:, 1]        # prev1_carbs_noite <- jantar de hoje
+        ctx[:, 12] = acoes[:, 5]        # prev1_min_ativos <- exercício de hoje
 
     return trajetoria

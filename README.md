@@ -15,8 +15,8 @@ Ler o histórico de **6 dias consecutivos (`D1..D6`)** de um participante (glice
    - Separa **33 participantes para treino** e **12 participantes inéditos para teste** (4 de cada grupo clínico), sem misturar dias da mesma pessoa entre treino e teste.
 
 2. **Simulador de glicose (`src/models.py`):**
-   - Compara Baseline, Ridge, Árvore de Decisão, Random Forest e **Rede Neural MLP (Keras)** via validação cruzada por participante (`StratifiedGroupKFold`).
-   - Prevê a **variação diária ($\Delta$)** em relação à média `D1..D6` e simula em cadeia `D7 → D8 → D9` (o resultado de um dia entra como contexto do dia seguinte).
+   - Compara Baseline, Ridge, Árvore de Decisão, Random Forest e **Rede Neural Wide & Deep enxuta (Keras)** via validação cruzada por participante (`StratifiedGroupKFold`).
+   - Prevê a **variação diária (Δ)** em relação à média `D1..D6` e simula em cadeia `D7 → D8 → D9` (o resultado de um dia entra como contexto do dia seguinte).
 
 3. **Recomendador com Algoritmo Genético e Cardápio Visual (`src/genetic_recommender.py` e `src/meal_matcher.py`):**
    - O **Algoritmo Genético** busca 18 valores (`3 dias × 6 hábitos`: carboidratos de dia, carboidratos à noite, proteína, gordura, fibra e minutos ativos) usando elitismo, seleção por torneio, cruzamento aritmético ($\alpha \neq 0,5$) e mutação gaussiana.

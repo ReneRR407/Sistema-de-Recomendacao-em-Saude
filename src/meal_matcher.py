@@ -79,12 +79,19 @@ class MealMatcherKNN:
                 q_sc = self.scalers[cat].transform(q)
 
                 _, indices = self.modelos_knn[cat].kneighbors(q_sc)
-                escolhido = sub.iloc[int(indices[0][0])]
-                for idx in indices[0]:
-                    cand = sub.iloc[int(idx)]
-                    if cand["photo_path"] not in fotos_usadas:
-                        escolhido = cand
-                        break
+                candidatos = [sub.iloc[int(idx)] for idx in indices[0] if sub.iloc[int(idx)]["photo_path"] not in fotos_usadas]
+                if candidatos:
+                    # Escolhe entre os 4 vizinhos mais próximos o que teve menor pico glicêmico observado
+                    top_k = candidatos[:4]
+                    med_pico = float(sub["pico_pos_refeicao"].median())
+                    top_k.sort(
+                        key=lambda r: (
+                            float(r["pico_pos_refeicao"]) if pd.notna(r["pico_pos_refeicao"]) else med_pico
+                        )
+                    )
+                    escolhido = top_k[0]
+                else:
+                    escolhido = sub.iloc[int(indices[0][0])]
 
                 fotos_usadas.add(escolhido["photo_path"])
                 fator_porcao = float(np.clip(m["calories"] / max(float(escolhido["calories"]), 50.0), 0.70, 1.35))
