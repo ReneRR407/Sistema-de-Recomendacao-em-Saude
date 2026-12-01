@@ -1,606 +1,282 @@
 """
-Módulo de Visualização Científica e Painéis Explicativos do Projeto Final.
-Gera todos os gráficos analíticos Data-Centric, avaliação de Redes Neurais, evolução do AG,
-Fronteira de Pareto (Ideia 2), Crononutrição (Ideia 3), Personalização Clínica/Microbioma (Ideia 5)
-e o Cardápio Visual com Fotos Reais de Pratos do CGMacros (Ideia 1).
+Gráficos principais do projeto (5 figuras limpas e diretas para apresentação):
+  1. Exploração e limpeza dos dados (grupos, sensores e dias válidos)
+  2. Comparação de modelos, curva de aprendizado da Rede Neural e teste
+  3. Evolução do Algoritmo Genético e efeito das restrições de saúde
+  4. Trajetórias D1..D9 para 3 pacientes (Saudável, Pré-Diabetes, Diabetes Tipo 2)
+  5. Cardápio visual de 3 dias com fotos reais escolhidas pelo KNN
 """
 
-from __future__ import annotations
-
 import os
-from typing import Dict, List
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import seaborn as sns
 from PIL import Image
 
-from src.data_loader import CLINICAL_GROUP_PT
-from src.genetic_recommender import GARecommendationResult
+from src.data_loader import GRUPOS_PT
 
 
-PALETTE_GROUPS = {
+CORES_GRUPOS = {
     "Healthy": "#2a9d8f",
     "Pre-Diabetes": "#e9c46a",
     "Type 2 Diabetes": "#e76f51",
 }
-PALETTE_GROUPS_PT = {
-    "Saudável": "#2a9d8f",
-    "Pré-Diabetes": "#e09f3e",
-    "Diabetes Tipo 2": "#d62828",
-}
 
 
-def set_plot_style() -> None:
-    sns.set_theme(style="whitegrid", context="notebook")
-    plt.rcParams["figure.dpi"] = 130
-    plt.rcParams["savefig.dpi"] = 160
-    plt.rcParams["axes.titlesize"] = 11.5
-    plt.rcParams["axes.titleweight"] = "bold"
-    plt.rcParams["axes.labelsize"] = 10
+def _configurar_estilo():
+    sns.set_theme(style="whitegrid")
+    plt.rcParams["figure.dpi"] = 120
+    plt.rcParams["savefig.dpi"] = 150
 
 
-def plot_datacentric_audit(
-    bio_df: pd.DataFrame,
-    sensor_audit: pd.DataFrame,
-    daily_df: pd.DataFrame,
-    save_path: str | None = None,
-) -> plt.Figure:
-    """Figura 1: Auditoria Data-Centric ( Estratificação HbA1c, Viés Libre vs Dexcom e Distribuições )."""
-    set_plot_style()
-    fig, axes = plt.subplots(1, 3, figsize=(16.5, 4.8))
+def _salvar(fig, save_path):
+    if save_path:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        fig.savefig(save_path, bbox_inches="tight")
 
-    # (A) Estratificação clínica HbA1c vs Glicemia de Jejum + HOMA-IR
+
+def plot_exploracao_dados(bio_df, resumo_sensores, daily_df, save_path=None):
+    """Figura 1: Grupos clínicos, diferença entre sensores CGM e filtro de dias sem dieta."""
+    _configurar_estilo()
+    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.5))
+
+    # (A) Grupos clínicos por HbA1c e glicemia de jejum
     ax = axes[0]
-    for grp, color in PALETTE_GROUPS.items():
+    for grp, cor in CORES_GRUPOS.items():
         sub = bio_df[bio_df["clinical_group"] == grp]
-        lbl = f"{CLINICAL_GROUP_PT[grp]} (n={len(sub)})"
-        sizes = np.clip(sub["homa_ir"].fillna(2.0) * 18.0 + 35.0, 35.0, 240.0)
         ax.scatter(
             sub["A1c PDL (Lab)"],
             sub["Fasting GLU - PDL (Lab)"],
-            s=sizes,
-            c=color,
-            alpha=0.85,
+            color=cor,
+            s=65,
             edgecolors="black",
-            linewidth=0.7,
-            label=lbl,
+            linewidth=0.6,
+            label=f"{GRUPOS_PT[grp]} (n={len(sub)})",
         )
-    ax.axvline(5.7, color="#e09f3e", linestyle="--", linewidth=1.2, label="Limiar Pré-DM (5,7%)")
-    ax.axvline(6.5, color="#d62828", linestyle="--", linewidth=1.2, label="Limiar DM2 (6,5%)")
-    ax.set_xlabel("HbA1c Laboratorial (%)")
+    ax.axvline(5.7, color="#e09f3e", linestyle="--", linewidth=1.2)
+    ax.axvline(6.5, color="#d62828", linestyle="--", linewidth=1.2)
+    ax.set_xlabel("HbA1c (%)")
     ax.set_ylabel("Glicemia de Jejum (mg/dL)")
-    ax.set_title("(A) Estratificação Clínica (45 Participantes)")
-    ax.legend(fontsize=8, loc="upper left")
+    ax.set_title("Grupos Clínicos (45 Participantes)")
+    ax.legend(fontsize=8)
 
-    # (B) Auditoria de Viés Sistemático entre Sensores (Dexcom GL - Libre GL)
+    # (B) Diferença entre os sensores Dexcom e Libre
     ax = axes[1]
-    merged_s = sensor_audit.merge(bio_df[["subject", "clinical_group_pt"]], on="subject")
-    sns.histplot(
-        data=merged_s,
-        x="dex_minus_libre_median",
-        hue="clinical_group_pt",
-        palette=PALETTE_GROUPS_PT,
-        bins=14,
-        multiple="stack",
-        ax=ax,
-    )
-    if ax.get_legend() is not None:
-        ax.get_legend().set_title("Grupo Clínico")
-    med_bias = float(sensor_audit["dex_minus_libre_median"].median())
-    ax.axvline(med_bias, color="black", linestyle="--", linewidth=1.5)
-    ax.text(
-        med_bias + 1.5,
-        ax.get_ylim()[1] * 0.82,
-        f"Mediana: +{med_bias:.1f} mg/dL\n(r mediano = {sensor_audit['sensor_corr'].median():.2f})",
-        fontsize=8.5,
-        fontweight="bold",
-    )
-    ax.set_xlabel("Diferença Mediana: Dexcom GL − Libre GL (mg/dL)")
-    ax.set_ylabel("Nº de Participantes")
-    ax.set_title("(B) Viés entre Sensores CGM (Fusão Calibrada)")
+    diffs = resumo_sensores["dex_minus_libre_median"].dropna()
+    ax.hist(diffs, bins=12, color="#457b9d", edgecolor="white")
+    med = float(diffs.median())
+    ax.axvline(med, color="black", linestyle="--", linewidth=1.5, label=f"Mediana: +{med:.1f} mg/dL")
+    ax.set_xlabel("Dexcom GL − Libre GL (mg/dL)")
+    ax.set_ylabel("Participantes")
+    ax.set_title("Diferença entre Sensores CGM")
+    ax.legend(fontsize=8.5)
 
-    # (C) Distribuição de Calorias Registradas mostrando dias subnotificados (<500 kcal)
+    # (C) Dias válidos vs. dias com subnotificação alimentar (< 500 kcal)
     ax = axes[2]
     ax.hist(
-        daily_df.loc[daily_df["diet_logged_valid"] == 1, "logged_calories"],
-        bins=24,
+        daily_df.loc[daily_df["diet_valid"] == 1, "logged_calories"],
+        bins=22,
         color="#2a9d8f",
         alpha=0.85,
         edgecolor="white",
-        label=f"Dias válidos (n={int((daily_df['diet_logged_valid']==1).sum())})",
+        label=f"Dias válidos (n={int((daily_df['diet_valid'] == 1).sum())})",
     )
     ax.hist(
-        daily_df.loc[daily_df["diet_logged_valid"] == 0, "logged_calories"],
+        daily_df.loc[daily_df["diet_valid"] == 0, "logged_calories"],
         bins=10,
         color="#e76f51",
         alpha=0.85,
         edgecolor="white",
-        label=f"Subnotificados (n={int((daily_df['diet_logged_valid']==0).sum())})",
+        label=f"Sem registro completo (n={int((daily_df['diet_valid'] == 0).sum())})",
     )
-    ax.axvline(500, color="#d62828", linestyle="--", linewidth=1.4, label="Corte Data-Centric (500 kcal)")
-    ax.set_xlabel("Ingestão Calórica Diária Registrada (kcal)")
-    ax.set_ylabel("Nº de Dias Participante")
-    ax.set_title("(C) Higiene Data-Centric de Registros Alimentares")
+    ax.axvline(500, color="#d62828", linestyle="--", linewidth=1.3, label="Corte (500 kcal)")
+    ax.set_xlabel("Calorias Registradas no Dia (kcal)")
+    ax.set_ylabel("Nº de Dias")
+    ax.set_title("Filtro de Dias com Dieta Válida")
     ax.legend(fontsize=8)
 
     fig.tight_layout()
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, bbox_inches="tight")
+    _salvar(fig, save_path)
     return fig
 
 
-def plot_physiological_correlations(
-    trans_df: pd.DataFrame, daily_df: pd.DataFrame, save_path: str | None = None
-) -> plt.Figure:
-    """Figura 2: Correlações com Variação Glicêmica Intra-Sujeito + Saúde Intestinal."""
-    set_plot_style()
-    fig, axes = plt.subplots(1, 2, figsize=(15.5, 5.0))
+def plot_avaliacao_modelos(cv_df, history_nn, test_df, pred_delta_nn, save_path=None):
+    """Figura 2: Comparação dos modelos na CV, curva de aprendizado e teste nos 12 pacientes."""
+    _configurar_estilo()
+    fig, axes = plt.subplots(1, 3, figsize=(16.0, 4.6))
 
-    # (A) Correlações de Pearson com target_gl_delta
-    feat_labels = {
-        "prev1_gl_delta": "Inércia Glicêmica Ontem (GL t-1)",
-        "base_gl_slope": "Tendência Glicêmica (D1..D6)",
-        "prev2_gl_delta": "Inércia Glicêmica Anteontem (GL t-2)",
-        "carb_cal_share": "% Calorias de Carboidratos",
-        "ir_x_glycemic_pressure": "Resistência Insulínica × Pressão Glicêmica",
-        "base_gl_fft_low": "Energia Espectral Baixa Freq. (FFT)",
-        "post_meal_active_min": "Minutos Ativos Pós-Refeição (90 min)",
-        "delta_act": "Aumento de Atividade vs. D1..D6",
-        "protein_g": "Ingestão de Proteína Diária (g)",
-        "delta_prot": "Aumento de Proteína vs. D1..D6",
-        "prot_cal_share": "% Calorias de Proteínas",
-    }
-    cols = [c for c in feat_labels if c in trans_df.columns]
-    corrs = trans_df[cols].corrwith(trans_df["target_gl_delta"]).sort_values()
-
+    # (A) Comparação de RMSE na validação cruzada por participante
     ax = axes[0]
-    colors = ["#2a9d8f" if v < 0 else "#e76f51" for v in corrs.values]
-    y_names = [feat_labels[c] for c in corrs.index]
-    ax.barh(y_names, corrs.values, color=colors, edgecolor="black", linewidth=0.5)
-    ax.axvline(0.0, color="black", linewidth=0.9)
-    ax.set_xlabel("Correlação de Pearson com Δ Glicose Diária (mg/dL)")
-    ax.set_title("(A) Fatores que Reduzem (Verde) vs. Elevam (Coral) a Glicose")
+    df_ord = cv_df.sort_values("CV_RMSE_mgdL", ascending=False)
+    cores = ["#1d3557" if "MLP" in m else "#a8dadc" for m in df_ord["Modelo"]]
+    barras = ax.barh(df_ord["Modelo"], df_ord["CV_RMSE_mgdL"], color=cores, edgecolor="black", linewidth=0.6)
+    for b, val in zip(barras, df_ord["CV_RMSE_mgdL"]):
+        ax.text(val + 0.15, b.get_y() + b.get_height() / 2, f"{val:.2f}", va="center", fontsize=8.5)
+    ax.set_xlim(0, df_ord["CV_RMSE_mgdL"].max() * 1.18)
+    ax.set_xlabel("RMSE na Validação Cruzada (mg/dL)")
+    ax.set_title("Comparação de Modelos (Menor = Melhor)")
 
-    # (B) Perfil Glicêmico e Saúde Metabólica Intestinal (Viome)
+    # (B) Curva de aprendizado da Rede Neural MLP
     ax = axes[1]
-    subj_agg = (
-        daily_df.groupby(["subject", "clinical_group_pt", "Metabolic Fitness"], dropna=True)["gl_p95"]
-        .mean()
-        .reset_index()
-    )
-    subj_agg["Metabolic_Fitness_Label"] = subj_agg["Metabolic Fitness"].map(
-        {1.0: "1 - Não Ótimo", 2.0: "2 - Médio", 3.0: "3 - Bom"}
-    )
-    sns.boxplot(
-        data=subj_agg,
-        x="clinical_group_pt",
-        y="gl_p95",
-        hue="Metabolic_Fitness_Label",
-        order=["Saudável", "Pré-Diabetes", "Diabetes Tipo 2"],
-        palette="YlGnBu",
-        ax=ax,
-    )
-    ax.set_xlabel("Grupo Clínico")
-    ax.set_ylabel("Pico Glicêmico Pós-Prandial Médio P95 (mg/dL)")
-    ax.set_title("(B) Interação Perfil Clínico × Saúde Metabólica Intestinal (Viome)")
-    ax.legend(title="Viome Metabolic Fitness", fontsize=8, title_fontsize=8.5)
-
-    fig.tight_layout()
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, bbox_inches="tight")
-    return fig
-
-
-def plot_model_evaluation(
-    cv_table: pd.DataFrame,
-    nn_cv_rmse: float,
-    histories: List[Dict],
-    test_df: pd.DataFrame,
-    nn_test_pred_delta: np.ndarray,
-    save_path: str | None = None,
-) -> plt.Figure:
-    """Figura 3: Comparação de Modelos (CV), Curvas de Aprendizado Keras e Predição em Teste."""
-    set_plot_style()
-    fig, axes = plt.subplots(1, 3, figsize=(17.0, 5.0))
-
-    # (A) Comparação de CV_RMSE entre modelos clássicos, ablação Data-Centric e Wide & Deep RNA
-    ax = axes[0]
-    plot_df = cv_table[cv_table["Modelo"] != "LinearRegression (OLS)"].copy()
-    nn_row = pd.DataFrame(
-        [{"Modelo": "Wide & Deep RNA (Multi-Input)", "CV_RMSE_Mean_mgdL": nn_cv_rmse}]
-    )
-    plot_df = pd.concat([plot_df[["Modelo", "CV_RMSE_Mean_mgdL"]], nn_row], ignore_index=True)
-    plot_df = plot_df.sort_values("CV_RMSE_Mean_mgdL", ascending=False)
-
-    bar_colors = [
-        "#1d3557" if "Wide & Deep" in m else ("#2a9d8f" if "RandomForest" in m else "#a8dadc")
-        for m in plot_df["Modelo"]
-    ]
-    bars = ax.barh(plot_df["Modelo"], plot_df["CV_RMSE_Mean_mgdL"], color=bar_colors, edgecolor="black", linewidth=0.6)
-    for bar, val in zip(bars, plot_df["CV_RMSE_Mean_mgdL"]):
-        ax.text(val + 0.15, bar.get_y() + bar.get_height() / 2, f"{val:.2f}", va="center", fontsize=8.5, fontweight="bold")
-    ax.set_xlim(0, max(plot_df["CV_RMSE_Mean_mgdL"]) * 1.18)
-    ax.set_xlabel("RMSE de Validação Cruzada por Participante (mg/dL)")
-    ax.set_title("(A) Desempenho em GroupKFold (Menor = Melhor)")
-
-    # (B) Curvas de Aprendizado da Rede Neural Wide & Deep (Treino vs Validação)
-    ax = axes[1]
-    min_len = min(len(h["loss"]) for h in histories)
-    tr_mat = np.array([h["loss"][:min_len] for h in histories])
-    va_mat = np.array([h["val_loss"][:min_len] for h in histories])
-    epochs = np.arange(1, min_len + 1)
-
-    ax.plot(epochs, tr_mat.mean(axis=0), label="Loss Treino (Média Folds)", color="#1d3557", linewidth=2.0)
-    ax.fill_between(
-        epochs,
-        tr_mat.mean(axis=0) - tr_mat.std(axis=0),
-        tr_mat.mean(axis=0) + tr_mat.std(axis=0),
-        color="#1d3557",
-        alpha=0.15,
-    )
-    ax.plot(epochs, va_mat.mean(axis=0), label="Loss Validação (EarlyStopping)", color="#e76f51", linewidth=2.0)
-    ax.fill_between(
-        epochs,
-        va_mat.mean(axis=0) - va_mat.std(axis=0),
-        va_mat.mean(axis=0) + va_mat.std(axis=0),
-        color="#e76f51",
-        alpha=0.15,
-    )
-    ax.set_xlabel("Épocas de Treinamento")
-    ax.set_ylabel(" Perda Composta MSE (0.8·GL + 0.2·P95)")
-    ax.set_title("(B) Curvas de Aprendizado Wide & Deep RNA")
+    epocas = range(1, len(history_nn["loss"]) + 1)
+    ax.plot(epocas, history_nn["loss"], label="Treino", color="#1d3557", linewidth=2)
+    ax.plot(epocas, history_nn["val_loss"], label="Validação", color="#e76f51", linewidth=2)
+    ax.set_xlabel("Épocas")
+    ax.set_ylabel("Erro Quadrático Médio (MSE)")
+    ax.set_title("Curva de Aprendizado (MLP Keras)")
     ax.legend(fontsize=8.5)
 
-    # (C) Predito vs Real nos 12 Participantes Inéditos de Teste
+    # (C) Glicose real vs. prevista nos 12 pacientes inéditos
     ax = axes[2]
     y_true = test_df["target_gl_mean"].to_numpy(dtype=float)
-    y_pred = test_df["base_gl_mean"].to_numpy(dtype=float) + nn_test_pred_delta
-    for grp, color in PALETTE_GROUPS.items():
-        mask = (test_df["clinical_group"] == grp).to_numpy()
-        ax.scatter(
-            y_true[mask],
-            y_pred[mask],
-            c=color,
-            s=52,
-            alpha=0.85,
-            edgecolors="black",
-            linewidth=0.6,
-            label=CLINICAL_GROUP_PT[grp],
-        )
-    lims = [min(y_true.min(), y_pred.min()) - 6, max(y_true.max(), y_pred.max()) + 6]
-    ax.plot(lims, lims, "k--", linewidth=1.2, label="Identidade (Perfeito)")
-    rmse_te = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
-    mae_te = float(np.mean(np.abs(y_true - y_pred)))
-    r2_te = float(1.0 - np.sum((y_true - y_pred) ** 2) / np.sum((y_true - y_true.mean()) ** 2))
+    y_pred = test_df["base_gl_mean"].to_numpy(dtype=float) + pred_delta_nn
+    for grp, cor in CORES_GRUPOS.items():
+        m = (test_df["clinical_group"] == grp).to_numpy()
+        ax.scatter(y_true[m], y_pred[m], color=cor, s=50, edgecolors="black", linewidth=0.5, label=GRUPOS_PT[grp])
+
+    lims = [min(y_true.min(), y_pred.min()) - 5, max(y_true.max(), y_pred.max()) + 5]
+    ax.plot(lims, lims, "k--", linewidth=1.1)
+    mae = float(np.mean(np.abs(y_true - y_pred)))
+    rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
     ax.text(
         0.05,
-        0.80,
-        f"Teste (12 Pacientes Inéditos)\nRMSE = {rmse_te:.2f} mg/dL\nMAE  = {mae_te:.2f} mg/dL\nR²   = {r2_te:.3f}",
+        0.82,
+        f"Teste (12 pacientes)\nMAE  = {mae:.2f} mg/dL\nRMSE = {rmse:.2f} mg/dL",
         transform=ax.transAxes,
         fontsize=8.5,
-        bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.9),
+        bbox=dict(boxstyle="round", facecolor="white", alpha=0.9),
     )
-    ax.set_xlim(lims)
-    ax.set_ylim(lims)
-    ax.set_xlabel("Glicose Diária Real (mg/dL)")
-    ax.set_ylabel("Glicose Diária Prevista RNA (mg/dL)")
-    ax.set_title("(C) Generalização em Pacientes Nunca Vistos")
+    ax.set_xlabel("Glicose Real (mg/dL)")
+    ax.set_ylabel("Glicose Prevista (mg/dL)")
+    ax.set_title("Generalização nos 12 Pacientes de Teste")
     ax.legend(fontsize=8, loc="lower right")
 
     fig.tight_layout()
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, bbox_inches="tight")
+    _salvar(fig, save_path)
     return fig
 
 
-def plot_reward_hacking_comparison(
-    res_unconstrained: GARecommendationResult,
-    res_clinical: GARecommendationResult,
-    save_path: str | None = None,
-) -> plt.Figure:
-    """Figura 4: Convergência Evolutiva do AG e Comparação AG Sem Restrições vs AG Clínico Humanizado."""
-    set_plot_style()
-    fig, axes = plt.subplots(1, 2, figsize=(15.0, 4.8))
+def plot_evolucao_ag(res_sem_rest, res_com_rest, save_path=None):
+    """Figura 3: Convergência do AG e comparação entre AG sem restrições vs. com restrições."""
+    _configurar_estilo()
+    fig, axes = plt.subplots(1, 2, figsize=(14.0, 4.5))
 
-    # (A) Curva de Evolução do Fitness (padrão clássico dos slides de AG!)
+    # (A) Convergência do fitness nas gerações
     ax = axes[0]
-    gens = np.arange(1, len(res_clinical.fitness_history) + 1)
-    ax.plot(
-        gens,
-        res_clinical.fitness_history,
-        color="#1d3557",
-        linewidth=2.3,
-        label="Melhor Fitness da Geração (Elitismo)",
-    )
-    ax.plot(
-        gens,
-        res_clinical.mean_fitness_history,
-        color="#457b9d",
-        linestyle="--",
-        linewidth=1.5,
-        label="Fitness Médio da População",
-    )
-    ax.set_xlabel("Gerações do Algoritmo Genético")
-    ax.set_ylabel("Valor da Função de Fitness Clínica")
-    ax.set_title(f"(A) Convergência Evolutiva do AG (Participante #{res_clinical.subject:02d})")
-    ax.legend(fontsize=9)
+    gens = range(1, len(res_com_rest.best_history) + 1)
+    ax.plot(gens, res_com_rest.best_history, color="#1d3557", linewidth=2.2, label="Melhor indivíduo (Elitismo)")
+    ax.plot(gens, res_com_rest.mean_history, color="#457b9d", linestyle="--", label="Média da população")
+    ax.set_xlabel("Geração")
+    ax.set_ylabel("Fitness")
+    ax.set_title(f"Evolução do Algoritmo Genético (Paciente #{res_com_rest.subject:02d})")
+    ax.legend(fontsize=8.5)
 
-    # (B) Comparativo nutricional e de segurança: AG Ingênuo (Reward Hacking) vs AG Clínico
+    # (B) Comparação de médias em D7..D9: sem restrições vs. com restrições
     ax = axes[1]
-    u_df = res_unconstrained.best_plan_df
-    c_df = res_clinical.best_plan_df
+    u = res_sem_rest.plano_df
+    c = res_com_rest.plano_df
+    metricas = ["Calorias\n(÷10 kcal)", "Carboidratos\nTotais (g)", "Proteína\n(g)", "Fibra\n(g)", "Atividade\n(min/dia)"]
+    vals_u = [u["calorias_kcal"].mean() / 10, u["carbs_totais_g"].mean(), u["proteina_g"].mean(), u["fibra_g"].mean(), u["min_ativos"].mean()]
+    vals_c = [c["calorias_kcal"].mean() / 10, c["carbs_totais_g"].mean(), c["proteina_g"].mean(), c["fibra_g"].mean(), c["min_ativos"].mean()]
 
-    metrics_names = [
-        "Calorias/dia\n(÷10 kcal)",
-        "Carboidratos\nTotais (g)",
-        "Proteína\nDiária (g)",
-        "Fibra\nDiária (g)",
-        "Atividade\n(min/dia)",
-        "Incerteza OOD\nRNA (×10)",
-    ]
-    u_vals = [
-        u_df["calories_kcal"].mean() / 10.0,
-        u_df["total_carbs_g"].mean(),
-        u_df["protein_g"].mean(),
-        u_df["fiber_g"].mean(),
-        u_df["active_minutes"].mean(),
-        res_unconstrained.recommended_pred_d9_std * 10.0,
-    ]
-    c_vals = [
-        c_df["calories_kcal"].mean() / 10.0,
-        c_df["total_carbs_g"].mean(),
-        c_df["protein_g"].mean(),
-        c_df["fiber_g"].mean(),
-        c_df["active_minutes"].mean(),
-        res_clinical.recommended_pred_d9_std * 10.0,
-    ]
-
-    x = np.arange(len(metrics_names))
+    x = np.arange(len(metricas))
     w = 0.36
-    ax.bar(x - w / 2, u_vals, width=w, color="#e63946", edgecolor="black", label="AG Sem Restrições (Reward Hacking)")
-    ax.bar(x + w / 2, c_vals, width=w, color="#2a9d8f", edgecolor="black", label="AG Clínico Humanizado (Proposto)")
+    ax.bar(x - w / 2, vals_u, width=w, color="#e63946", edgecolor="black", label="AG Sem Restrições")
+    ax.bar(x + w / 2, vals_c, width=w, color="#2a9d8f", edgecolor="black", label="AG Com Restrições (Proposto)")
     ax.set_xticks(x)
-    ax.set_xticklabels(metrics_names, fontsize=8.5)
-    ax.set_ylabel("Magnitude Média em D7..D9")
-    ax.set_title("(B) Por que Restrições Fisiológicas São Essenciais na IA em Saúde")
+    ax.set_xticklabels(metricas, fontsize=8.5)
+    ax.set_ylabel("Média em D7..D9")
+    ax.set_title("Importância das Restrições de Saúde no AG")
     ax.legend(fontsize=8.5)
 
     fig.tight_layout()
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, bbox_inches="tight")
+    _salvar(fig, save_path)
     return fig
 
 
-def plot_pareto_effort_modes(
-    results_df: pd.DataFrame, save_path: str | None = None
-) -> plt.Figure:
-    """Figura 5: Fronteira de Pareto dos 3 Níveis de Esforço (Ideia 2) e Auditoria pelo Juiz RF."""
-    set_plot_style()
-    fig, axes = plt.subplots(1, 2, figsize=(15.5, 5.0))
+def plot_trajetorias_pacientes(janelas_casos, resultados_casos, save_path=None):
+    """Figura 4: Trajetória D1..D6 (real) -> D7..D9 (hábito mantido vs. recomendado pelo AG)."""
+    _configurar_estilo()
+    fig, axes = plt.subplots(1, len(janelas_casos), figsize=(15.5, 4.5))
+    if len(janelas_casos) == 1:
+        axes = [axes]
 
-    # (A) Fronteira Esforço Comportamental x Redução de Glicose em D9 por Grupo Clínico
-    ax = axes[0]
-    grp_agg = (
-        results_df.groupby(["clinical_group", "mode"], as_index=False)[["effort", "reduction_nn_mgdL"]]
-        .mean()
-    )
-    mode_order = ["suave", "equilibrado", "intenso"]
-    markers = {"suave": "o", "equilibrado": "s", "intenso": "D"}
-
-    offsets_by_group = {
-        "Type 2 Diabetes": (-28, 9),
-        "Healthy": (7, -12),
-        "Pre-Diabetes": (7, 7),
-    }
-
-    for grp, color in PALETTE_GROUPS.items():
-        sub = grp_agg[grp_agg["clinical_group"] == grp].set_index("mode").loc[mode_order].reset_index()
-        ax.plot(
-            sub["effort"],
-            sub["reduction_nn_mgdL"],
-            color=color,
-            linewidth=2.2,
-            label=CLINICAL_GROUP_PT[grp],
-        )
-        xy_off = offsets_by_group.get(grp, (5, 6))
-        for _, r in sub.iterrows():
-            ax.scatter(
-                r["effort"],
-                r["reduction_nn_mgdL"],
-                color=color,
-                marker=markers[r["mode"]],
-                s=95,
-                edgecolors="black",
-                zorder=5,
-            )
-            ax.annotate(
-                r["mode"].capitalize(),
-                (r["effort"], r["reduction_nn_mgdL"]),
-                textcoords="offset points",
-                xytext=xy_off,
-                fontsize=8,
-                fontweight="bold",
-            )
-    ax.set_xlabel("Índice de Esforço de Mudança de Hábito (0 = Hábito Atual D1..D6)")
-    ax.set_ylabel("Redução Prevista da Glicose em D9 (mg/dL)")
-    ax.set_title("(A) Fronteira de Pareto: Esforço × Redução Glicêmica (Ideia 2)")
-    ax.legend(fontsize=8.5)
-
-    # (B) Validação Cruzada de Modelos: Redução na RNA vs Redução no Juiz Independente (Random Forest)
-    ax = axes[1]
-    eq_df = results_df[results_df["mode"] == "equilibrado"].copy()
-    x_pos = np.arange(len(eq_df))
-    w = 0.36
-    eq_df = eq_df.sort_values(["clinical_group", "subj"])
-    labels = [f"#{int(s):02d}\n({CLINICAL_GROUP_PT[g][:4]})" for s, g in zip(eq_df["subj"], eq_df["clinical_group"])]
-
-    ax.bar(
-        x_pos - w / 2,
-        eq_df["delta_nn"],
-        width=w,
-        color="#1d3557",
-        edgecolor="black",
-        label="Δ D9 Wide & Deep RNA (Otimizador)",
-    )
-    ax.bar(
-        x_pos + w / 2,
-        eq_df["delta_rf_judge"],
-        width=w,
-        color="#2a9d8f",
-        edgecolor="black",
-        label="Δ D9 Random Forest (Juiz Independente)",
-    )
-    ax.axhline(0.0, color="black", linewidth=1.0)
-    ax.set_xticks(x_pos)
-    ax.set_xticklabels(labels, fontsize=8)
-    ax.set_ylabel("Variação Glicêmica em D9 vs. Hábito D1..D6 (mg/dL)")
-    ax.set_title("(B) Auditoria Anti-Reward-Hacking nos 12 Pacientes de Teste")
-    ax.legend(fontsize=8.5)
-
-    fig.tight_layout()
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, bbox_inches="tight")
-    return fig
-
-
-def plot_representative_trajectories(
-    case_windows: List[Dict[str, object]],
-    case_results: List[GARecommendationResult],
-    save_path: str | None = None,
-) -> plt.Figure:
-    """Figura 6: Trajetórias Completas D1..D6 (Observado) -> D7..D9 (Habitual vs Recomendado AG)."""
-    set_plot_style()
-    fig, axes = plt.subplots(1, 3, figsize=(17.0, 4.9), sharey=False)
-
-    for ax, win, res in zip(axes, case_windows, case_results):
+    for ax, win, res in zip(axes, janelas_casos, resultados_casos):
         d16 = win["days_d1_d6"].sort_values("day_idx")
-        d79 = win["days_d7_d9"].sort_values("day_idx")
-
-        days_hist = d16["day_idx"].to_numpy()
+        dias_hist = d16["day_idx"].to_numpy()
         gl_hist = d16["gl_mean"].to_numpy()
-        days_fut = np.array([6, 7, 8, 9])
+        dias_fut = np.array([6, 7, 8, 9])
 
-        hab_line = np.concatenate([[gl_hist[-1]], res.habitual_traj_d7_d9])
-        rec_line = np.concatenate([[gl_hist[-1]], res.pred_traj_d7_d9])
+        linha_hab = np.concatenate([[gl_hist[-1]], res.habitual_traj])
+        linha_rec = np.concatenate([[gl_hist[-1]], res.rec_traj])
 
-        ax.axvspan(1, 6, color="#edf2f4", alpha=0.75, label="Janela Lida (D1..D6)")
-        ax.axhspan(80, 140, color="#2a9d8f", alpha=0.08)
-        ax.axvline(6.0, color="#495057", linestyle=":", linewidth=1.3)
+        ax.axvspan(1, 6, color="#edf2f4", alpha=0.8)
+        ax.axvline(6.0, color="#495057", linestyle=":", linewidth=1.2)
+        ax.plot(dias_hist, gl_hist, "o-", color="#1d3557", linewidth=2.0, label="Lido (D1..D6)")
+        ax.plot(dias_fut, linha_hab, "s--", color="#e76f51", linewidth=1.8, label="Sem intervenção")
+        ax.plot(dias_fut, linha_rec, "D-", color="#2a9d8f", linewidth=2.3, label="Recomendado (AG)")
+        ax.scatter([9], [res.rec_d9_rf], marker="*", s=160, color="#ffb703", edgecolors="black", zorder=6, label="Conferência RF (D9)")
 
-        ax.plot(days_hist, gl_hist, "o-", color="#1d3557", linewidth=2.2, label="Observado Real (D1..D6)")
-        ax.plot(
-            d79["day_idx"].to_numpy(),
-            d79["gl_mean"].to_numpy(),
-            "x:",
-            color="#adb5bd",
-            linewidth=1.4,
-            markersize=7,
-            label="Observado Real (D7..D9)",
-        )
-        ax.plot(days_fut, hab_line, "s--", color="#e76f51", linewidth=2.0, label="Previsto s/ Intervenção")
-        ax.plot(days_fut, rec_line, "D-", color="#2a9d8f", linewidth=2.5, label="Recomendado AG (D7..D9)")
-        ax.scatter(
-            [9],
-            [res.judge_recommended_d9_gl],
-            marker="*",
-            s=170,
-            color="#ffb703",
-            edgecolors="black",
-            zorder=6,
-            label="Validação Juiz RF (D9)",
-        )
-
-        drop_val = res.recommended_pred_d9_gl - res.habitual_pred_d9_gl
-        grp_pt = CLINICAL_GROUP_PT[res.clinical_group]
-        a1c = win["profile_row"]["A1c PDL (Lab)"]
-        ax.set_title(f"Participante #{res.subject:02d} — {grp_pt} (HbA1c {a1c:.1f}%)\nΔ D9 = {drop_val:+.1f} mg/dL")
-        ax.set_xlabel("Dia de Monitoramento Contínuo")
-        ax.set_ylabel("Glicose Média Diária (mg/dL)")
+        delta = res.rec_d9_nn - res.habitual_d9_nn
+        ax.set_title(f"Paciente #{res.subject:02d} — {res.clinical_group_pt}\nVariação em D9: {delta:+.1f} mg/dL")
+        ax.set_xlabel("Dia")
+        ax.set_ylabel("Glicose Média (mg/dL)")
         ax.set_xticks(range(1, 10))
         ax.set_xticklabels([f"D{i}" for i in range(1, 10)])
-        ax.legend(fontsize=7.5, loc="best")
+        ax.legend(fontsize=7.5)
 
     fig.tight_layout()
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, bbox_inches="tight")
+    _salvar(fig, save_path)
     return fig
 
 
-def plot_visual_meal_plan(
-    rec_result: GARecommendationResult,
-    menu_items: List[Dict[str, object]],
-    patient_window: Dict[str, object],
-    save_path: str | None = None,
-) -> plt.Figure:
-    """
-    Figura 7 (Ideia 1 + Ideia 3): Painel Visual 3x3 com as FOTOS REAIS das refeições do CGMacros
-    selecionadas pelo KNN para D7, D8 e D9, junto às metas de caminhada pós-prandial e glicose prevista!
-    """
-    set_plot_style()
-    fig, axes = plt.subplots(3, 3, figsize=(13.5, 11.2))
-    grp_pt = CLINICAL_GROUP_PT[rec_result.clinical_group]
-    a1c = patient_window["profile_row"]["A1c PDL (Lab)"]
-
+def plot_cardapio_visual(resultado_ag, cardapio, save_path=None):
+    """Figura 5: Painel 3x3 com fotos reais das 9 refeições recomendadas pelo KNN."""
+    _configurar_estilo()
+    fig, axes = plt.subplots(3, 3, figsize=(12.5, 10.5))
     fig.suptitle(
-        f"Cardápio Visual Personalizado (D7..D9) — Participante #{rec_result.subject:02d} ({grp_pt}, HbA1c {a1c:.1f}%)\n"
-        f"Glicose Basal D1..D6: {rec_result.baseline_d1_d6_gl:.1f} mg/dL  →  Glicose Prevista D9: "
-        f"{rec_result.recommended_pred_d9_gl:.1f} mg/dL (Juiz RF: {rec_result.judge_recommended_d9_gl:.1f} mg/dL)",
-        fontsize=12.5,
+        f"Cardápio Sugerido (D7..D9) — Paciente #{resultado_ag.subject:02d} ({resultado_ag.clinical_group_pt})\n"
+        f"Glicose D1..D6: {resultado_ag.base_gl_d1_d6:.1f} mg/dL  →  Prevista em D9: {resultado_ag.rec_d9_nn:.1f} mg/dL",
+        fontsize=12,
         fontweight="bold",
         y=0.98,
     )
 
-    plan_df = rec_result.best_plan_df.set_index("day_label")
-    day_labels = ["D7", "D8", "D9"]
-    meal_cats = ["Breakfast", "Lunch", "Dinner"]
+    plano_idx = resultado_ag.plano_df.set_index("day_label")
+    lookup = {(item["day_label"], item["meal_category"]): item for item in cardapio}
 
-    lookup = {(m["day_label"], m["meal_category"]): m for m in menu_items}
-
-    for r_idx, d_lbl in enumerate(day_labels):
-        d_row = plan_df.loc[d_lbl]
-        for c_idx, m_cat in enumerate(meal_cats):
-            ax = axes[r_idx, c_idx]
-            item = lookup[(d_lbl, m_cat)]
+    for r, dia in enumerate(["D7", "D8", "D9"]):
+        row_dia = plano_idx.loc[dia]
+        for c, cat in enumerate(["Breakfast", "Lunch", "Dinner"]):
+            ax = axes[r, c]
+            item = lookup[(dia, cat)]
             try:
                 with Image.open(item["photo_path"]) as im:
                     im_rgb = im.convert("RGB")
-                    # Recorte central quadrado para apresentação uniforme
                     w, h = im_rgb.size
-                    side = min(w, h)
-                    left = (w - side) // 2
-                    top = (h - side) // 2
-                    im_crop = im_rgb.crop((left, top, left + side, top + side)).resize((320, 320))
-                    ax.imshow(im_crop)
+                    lado = min(w, h)
+                    crop = im_rgb.crop(((w - lado) // 2, (h - lado) // 2, (w + lado) // 2, (h + lado) // 2))
+                    ax.imshow(crop.resize((300, 300)))
             except Exception:
-                ax.text(0.5, 0.5, "Imagem indisponível", ha="center", va="center")
+                ax.text(0.5, 0.5, "Foto indisponível", ha="center", va="center")
 
             ax.set_xticks([])
             ax.set_yticks([])
-            title_prefix = f"{d_lbl} • {item['meal_pt']}"
-            if c_idx == 2:
-                title_prefix += f" (GL prev: {d_row['pred_gl_mean']:.1f})"
-            ax.set_title(title_prefix, fontsize=10, fontweight="bold", pad=4)
+            titulo = f"{dia} • {item['meal_pt']}"
+            if c == 2:
+                titulo += f" (GL prev: {row_dia['pred_gl_mean']:.1f})"
+            ax.set_title(titulo, fontsize=9.5, fontweight="bold")
 
-            caption = (
-                f"Meta: {item['target_calories']:.0f} kcal | C:{item['target_carbs']:.0f}g "
-                f"P:{item['target_protein']:.0f}g Fib:{item['target_fiber']:.0f}g\n"
-                f"Prato (#{item['matched_subject']:02d}, porção {item['portion_scale']:.2f}x): "
-                f"{item['matched_calories']:.0f} kcal | C:{item['matched_carbs']:.0f}g P:{item['matched_protein']:.0f}g"
+            legenda = (
+                f"Meta: {item['meta_kcal']:.0f} kcal | C:{item['meta_carbs']:.0f}g P:{item['meta_prot']:.0f}g\n"
+                f"Prato (#{item['prato_sujeito']:02d}, {item['fator_porcao']:.2f}x): "
+                f"{item['prato_kcal']:.0f} kcal | C:{item['prato_carbs']:.0f}g P:{item['prato_prot']:.0f}g"
             )
-            if c_idx == 1:
-                caption += f"\nCaminhada pós-refeição dia: {d_row['post_meal_active_min']:.0f} min (Total ativo: {d_row['active_minutes']:.0f} min)"
-            ax.set_xlabel(caption, fontsize=7.8, labelpad=4)
+            if c == 1:
+                legenda += f"\nAtividade física do dia: {row_dia['min_ativos']:.0f} min"
+            ax.set_xlabel(legenda, fontsize=7.8)
 
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        fig.savefig(save_path, bbox_inches="tight")
+    _salvar(fig, save_path)
     return fig
