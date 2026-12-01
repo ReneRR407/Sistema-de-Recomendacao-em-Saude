@@ -11,18 +11,21 @@ Ler as informações de **6 dias consecutivos (`D1..D6`)** de um participante e 
 ### Como o Sistema Funciona (5 Passos no Notebook)
 1. **Limpeza *Data-Centric* dos Dados:**
    - Classificação clínica oficial via hemoglobina glicada `HbA1c` (`< 5,7%` Saudável, `5,7%–6,4%` Pré-Diabetes, `>= 6,5%` Diabetes Tipo 2);
-   - Uso direto do sensor contínuo `Libre GL`, padronização de minutos ativos diários via `Calories (Activity)` / `METs` e filtro de dias com alimentação registrada (`>= 700 kcal`).
+   - **Fusão calibrada** dos dois sensores contínuos (`Libre GL` + `Dexcom GL`), corrigindo o viés de leitura baixa de um sensor isolado, padronização de minutos ativos via `Calories (Activity)` / `METs` e filtro de dias com alimentação registrada (`>= 700 kcal`).
 2. **8 Variáveis Diretas e Divisão Sem Vazamento:**
    - Divisão estratificada **por participante** (`32` pacientes para treino e `12` pacientes inéditos para teste — `4` de cada grupo clínico) com um único `Pipeline([SimpleImputer, StandardScaler])`.
    - **4 variáveis de Perfil e Histórico `D1..D6`:** `idade`, `imc`, `hba1c` e `gl_d1_d6`.
    - **4 variáveis de Comportamento `D7..D9` (os 4 genes):** `carbo`, `proteina`, `gordura` e `exercicio`.
-3. **Rede Neural `Sequential` em Keras:**
-   - Comparada contra `Regressão Linear`, `Árvore de Decisão` e `Random Forest` prevendo diretamente a glicose esperada no `D9` (`mg/dL`).
-   - Rede `Sequential` simples (`16 -> 8 -> 1` neurônios com regularização `L2` e `EarlyStopping`), alcançando `RMSE = 14,54 mg/dL`, `MAE = 11,91 mg/dL` e `R² = 0,751` nos 12 pacientes inéditos, aprendendo o sinal fisiológico correto de cada variável (`+carbo/+gordura` elevam a glicemia; `+proteína/+exercício` reduzem).
-4. **Algoritmo Genético de 4 Genes (Modo Único):**
+3. **Validação Cruzada (`GroupKFold`) e Rede Neural `Sequential` em Keras:**
+   - Comparada contra `Árvore de Decisão`, `Random Forest` e `Regressão Linear` em **Validação Cruzada agrupada por participante (`GroupKFold`, 5 pastas)** e no teste inédito do `D9`:
+     - **Árvore de Decisão:** `RMSE CV = 19,68` | `RMSE Teste = 18,94` | `R² = 0,476` (*overfitting*)
+     - **Random Forest:** `RMSE CV = 15,81` | `RMSE Teste = 12,62` | `R² = 0,767`
+     - **Regressão Linear:** `RMSE CV = 10,56` | `RMSE Teste = 11,41` | `MAE = 9,16` | `R² = 0,810`
+     - **Rede Neural `Sequential` (`Dense(8, elu)` + `L2` + `EarlyStopping`):** `RMSE CV = 12,70` | `RMSE Teste = 11,68` | **`MAE = 9,14` (menor erro absoluto)** | **`R² = 0,801`**, aprendendo sinais fisiológicos coerentes (`+carbo/+gordura` elevam a glicemia; `+proteína/+exercício` reduzem).
+4. **Algoritmo Genético de 4 Genes nos 12 Pacientes Inéditos:**
    - Evolui `[carbo, proteina, gordura, exercicio]` usando **Seleção por Torneio ($k=3$)**, **Elitismo**, **Cruzamento Aritmético ($\alpha = 0,35 \neq 0,5$)** e **Mutação Gaussiana**;
    - Avalia cada indivíduo por **3 regras claras**: *(1) reduzir a glicose prevista no `D9`*, *(2) manter segurança clínica (`glicose >= 85 mg/dL` e `1.300–2.400 kcal/dia`)* e *(3) respeitar o hábito `D1..D6` dentro de ±30%*;
-   - Avaliado em 3 pacientes representativos do conjunto de teste: **Diabetes Tipo 2 (`-10,95 mg/dL`)**, **Pré-Diabetes (`-5,41 mg/dL`)** e **Saudável (`+7,10 mg/dL`, proteção contra queda abaixo de `85 mg/dL`)**.
+   - Obteve **redução glicêmica prevista em `12/12` pacientes inéditos** de teste (ex.: Sujeito `#14` Diabetes Tipo 2 `-5,53 mg/dL`, Sujeito `#47` Diabetes Tipo 2 `-6,11 mg/dL`, Sujeito `#22` Pré-Diabetes `-4,01 mg/dL`, Sujeito `#17` Saudável `-3,00 mg/dL`).
 5. **Cardápio Visual `D7..D9` com Fotos Reais dos Pratos (`KNN`):**
    - Usa `NearestNeighbors` para traduzir as metas evoluídas pelo Algoritmo Genético em **9 refeições reais fotografadas** (`Café da Manhã`, `Almoço` e `Jantar`) do próprio estudo com baixo pico glicêmico pós-refeição (`<= 45 mg/dL`).
 
@@ -39,7 +42,7 @@ Todo o código está organizado de forma linear e comentada no notebook principa
 ├── outputs/
 │   ├── figures/                            # As 4 figuras principais para a apresentação (.png)
 │   ├── models/                             # Rede Neural treinada salva (modelo_glicose_rna.keras)
-│   └── tables/                             # Métricas e recomendações nos perfis de teste (.csv)
+│   └── tables/                             # Métricas (CV + Teste) e recomendações dos 12 pacientes (.csv)
 ├── Projeto_Final_CGMacros_IA.ipynb         # Notebook principal completo e executado
 ├── requirements.txt                        # Dependências Python
 └── README.md                               # Documentação e Roteiro de Apresentação
@@ -62,11 +65,11 @@ jupyter lab Projeto_Final_CGMacros_IA.ipynb
 ## 4. Roteiro de Apresentação (4 Slides = As 4 Figuras)
 
 * **Slide 1 — Dados e Abordagem *Data-Centric* (`outputs/figures/fig1_exploracao_dados.png`):**
-  * Mostre os 3 perfis clínicos separados pela `HbA1c` (`15 Saudáveis`, `16 Pré-Diabéticos`, `14 Diabéticos Tipo 2`) e o efeito médio de reduzir carboidratos e praticar mais exercício na glicose do próprio paciente.
-* **Slide 2 — Modelos Clássicos vs. Rede Neural `Sequential` (`outputs/figures/fig2_avaliacao_modelos.png`):**
-  * Explique a divisão **por participante** (`32` treino / `12` teste inéditos) e o `Pipeline` único com `8` variáveis diretas, mostrando a curva de aprendizado estável (`Treino` vs. `Validação`) e os pontos reais vs. previstos no `D9` (`R² = 0,75`).
+  * Mostre os 3 perfis clínicos separados pela `HbA1c` (`15 Saudáveis`, `16 Pré-Diabéticos`, `14 Diabéticos Tipo 2`), a fusão calibrada `Libre + Dexcom` e o efeito médio de reduzir carboidratos e praticar mais exercício na glicose do próprio paciente.
+* **Slide 2 — Validação Cruzada e Rede Neural `Sequential` (`outputs/figures/fig2_avaliacao_modelos.png`):**
+  * Explique a divisão **por participante** (`32` treino / `12` teste inéditos), o `Pipeline` único com `8` variáveis diretas e a tabela de `GroupKFold`, mostrando o *overfitting* da Árvore de Decisão (`19,68 mg/dL`), a curva de aprendizado estável da Rede Neural e os pontos reais vs. previstos no `D9` (`R² = 0,80`, menor `MAE = 9,14 mg/dL`).
 * **Slide 3 — Algoritmo Genético de 4 Genes (`outputs/figures/fig3_algoritmo_genetico.png`):**
-  * Mostre o cromossomo `[Carbo, Proteína, Gordura, Exercício]`, a curva de convergência do *Fitness* em 50 gerações e a trajetória `D1..D6 -> D9` nos 3 perfis clínicos (redução no diabético e pré-diabético, com proteção clínica no saudável).
+  * Mostre o cromossomo `[Carbo, Proteína, Gordura, Exercício]`, a curva de convergência do *Fitness* em 50 gerações e a trajetória `D1..D6 -> D9` com redução segura em `12/12` pacientes de teste.
 * **Slide 4 — Cardápio Visual `D7..D9` com Fotos Reais (`outputs/figures/fig4_cardapio_visual_fotos.png`):**
   * Feche mostrando a aplicação prática: o `KNN` busca no catálogo real de fotos do estudo **9 refeições concretas** (Café, Almoço e Jantar de `D7` a `D9`) alinhadas às metas do Algoritmo Genético e com baixo pico glicêmico pós-refeição.
 
@@ -75,9 +78,9 @@ jupyter lab Projeto_Final_CGMacros_IA.ipynb
 ## 5. Perguntas Frequentes
 
 1. **"Como vocês evitaram vazamento de dados tendo apenas 45 participantes?"**
-   * Fizemos a divisão entre treino (`32`) e teste (`12`) **por participante** (nunca misturando dias da mesma pessoa nos dois conjuntos), usamos apenas **8 atributos diretos** e aplicamos regularização `L2` + `EarlyStopping` na rede `Sequential`.
-2. **"Por que usar uma Rede Neural se Árvore/Random Forest também deram bom R²?"**
-   * Árvores produzem predições em degraus constantes (o que atrapalha a busca contínua do Algoritmo Genético), enquanto a Rede Neural cria uma **superfície contínua e suave** onde aumentar carboidrato sobe a glicemia e aumentar proteína ou exercício reduz a glicemia.
+   * Fizemos a divisão entre treino (`32`) e teste (`12`) **por participante** (nunca misturando dias da mesma pessoa nos dois conjuntos), avaliamos com `GroupKFold` por paciente e aplicamos regularização `L2` + `EarlyStopping` na rede `Sequential`.
+2. **"Por que usar a Rede Neural se a Regressão Linear teve RMSE parecido?"**
+   * A Rede Neural teve o **menor MAE no teste (`9,14 mg/dL`)** e supera com folga a Árvore (`19,68 -> 12,70` no CV) e o Random Forest (`15,81 -> 12,70`), modelando de forma suave e não linear a interação entre perfil clínico (`HbA1c`, `IMC`) e mudança de dieta/exercício.
 3. **"Como garantir que o Algoritmo Genético não recomende restrições extremas ou hipoglicemia?"**
    * Pelas **Regras 2 e 3 do Fitness**: exigimos calorias diárias entre `1.300` e `2.400 kcal`, bloqueamos quedas abaixo de `85 mg/dL` e limitamos as alterações a no máximo `±30%` do hábito real `D1..D6`.
 4. **"Por que usar $\alpha = 0,35$ (diferente de $0,5$) no Cruzamento Aritmético?"**

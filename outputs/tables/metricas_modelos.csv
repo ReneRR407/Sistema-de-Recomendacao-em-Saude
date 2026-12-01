@@ -1,5 +1,5 @@
-Modelo,RMSE Teste D9 (mg/dL),MAE Teste D9 (mg/dL),R2 Teste D9
-Regressao Linear,13.05,10.69,0.8
-Arvore de Decisao,9.15,6.39,0.901
-Random Forest,9.99,7.93,0.882
-Rede Neural Keras (Sequential),14.54,11.91,0.751
+Modelo,RMSE Validacao Cruzada (mg/dL),RMSE Teste D9 (mg/dL),MAE Teste D9 (mg/dL),R2 Teste D9
+Arvore de Decisao,19.68,18.94,15.16,0.476
+Random Forest,15.81,12.62,10.09,0.767
+Regressao Linear,10.56,11.41,9.16,0.81
+Rede Neural Keras (Sequential),12.7,11.68,9.14,0.801
